@@ -106,14 +106,6 @@ impl<T: Eq + Hash> FromIterator<T> for FxHashMultiSet<T> {
     }
 }
 
-impl<'a, T: Eq + Hash> IntoIterator for &'a FxHashMultiSet<T> {
-    type Item = &'a T;
-    type IntoIter = Box<dyn Iterator<Item = &'a T> + 'a>;
-    fn into_iter(self) -> Self::IntoIter {
-        Box::new(self.iter())
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct BTreeMultiSet<T: Ord> {
     map: BTreeMap<T, usize>,
@@ -174,6 +166,12 @@ impl<T: Ord> BTreeMultiSet<T> {
     }
 }
 
+impl<T: Ord> Default for BTreeMultiSet<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T: Ord> FromIterator<T> for BTreeMultiSet<T> {
     fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
         let mut set = BTreeMultiSet::new();
@@ -181,14 +179,6 @@ impl<T: Ord> FromIterator<T> for BTreeMultiSet<T> {
             set.insert(x);
         }
         set
-    }
-}
-
-impl<'a, T: Ord> IntoIterator for &'a BTreeMultiSet<T> {
-    type Item = &'a T;
-    type IntoIter = Box<dyn DoubleEndedIterator<Item = &'a T> + 'a>;
-    fn into_iter(self) -> Self::IntoIter {
-        Box::new(self.iter())
     }
 }
 
@@ -306,7 +296,7 @@ impl<M: Monoid> Dst<M> {
     pub fn get(&self, p: usize) -> M::S {
         self.table[0][p].clone()
     }
-    pub fn get_slice(&self) -> &[M::S] {
+    pub fn as_slice(&self) -> &[M::S] {
         &self.table[0]
     }
     pub fn prod<R>(&self, range: R) -> M::S
@@ -505,7 +495,7 @@ impl<S: BoundedOrd> Monoid for Min<S> {
     }
 }
 
-pub trait ChOrd: PartialOrd + Copy {
+pub trait ChOrd: PartialOrd + Sized {
     fn chmax(&mut self, val: Self) -> bool {
         if val > *self {
             *self = val;
@@ -524,7 +514,7 @@ pub trait ChOrd: PartialOrd + Copy {
     }
 }
 
-impl<T: PartialOrd + Copy> ChOrd for T {}
+impl<T: PartialOrd> ChOrd for T {}
 
 pub trait ItertoolsExt: Iterator {
     fn btree_counts(self) -> BTreeMap<Self::Item, usize>
@@ -570,15 +560,18 @@ where
     (compressed, unique_sorted)
 }
 
-pub fn cumsum<T>(v: &[T]) -> Vec<T>
+pub fn prefix_sum<T>(mut v: Vec<T>) -> Vec<T>
 where
     T: Copy + Zero + Add<Output = T>,
 {
-    let mut ret = vec![T::zero(); v.len() + 1];
-    for i in 0..v.len() {
-        ret[i + 1] = v[i] + ret[i];
+    let mut sum = T::zero();
+    for x in &mut v {
+        let next = sum + *x;
+        *x = sum;
+        sum = next;
     }
-    ret
+    v.push(sum);
+    v
 }
 
 pub fn prime_factors<T>(mut n: T) -> Vec<T>
@@ -600,19 +593,20 @@ where
     ret
 }
 
-pub fn powmod<T, U>(mut base: T, mut exp: U, modu: T) -> T
-where
-    T: PrimInt + Unsigned,
-    U: PrimInt + Unsigned,
-{
-    let mut ret = T::one() % modu;
-    base = base % modu;
-    while exp != U::zero() {
-        if (exp & U::one()) == U::one() {
-            ret = (ret * base) % modu;
+pub fn mod_pow(base: u64, mut exp: u64, modu: u64) -> u64 {
+    assert!(modu > 0, "modulus must be positive");
+
+    let modu = u128::from(modu);
+    let mut base = u128::from(base) % modu;
+    let mut ret = 1 % modu;
+
+    while exp > 0 {
+        if exp & 1 != 0 {
+            ret = ret * base % modu;
         }
-        exp = exp >> 1;
         base = base * base % modu;
+        exp >>= 1;
     }
-    ret
+
+    ret as u64
 }
